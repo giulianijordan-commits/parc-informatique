@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="https://docs.getgrist.com/grist-plugin-api.js"></script>
+<title>Parc informatique</title>
+<style>
+:root{--bg:#f3f6fb;--card:#fff;--text:#1e293b;--muted:#718096;--blue:#3276d2;--line:#e7edf5}
+*{box-sizing:border-box}body{margin:0;padding:22px;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px}
+h1{font-size:23px;margin:0}h2{font-size:17px;margin:0 0 16px}.subtitle{font-size:12px;color:var(--muted);margin-top:6px}.status{font-size:12px;color:#16865a}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin-bottom:18px}
+.card,.panel{background:var(--card);border-radius:13px;padding:17px;box-shadow:0 3px 12px #20304a0b}
+.card small{color:var(--muted);font-size:12px}.number{font-size:29px;font-weight:bold;margin-top:9px}
+.blue{color:#3276d2}.green{color:#15966c}.orange{color:#d58b23}.purple{color:#805bc5}.teal{color:#159b9b}
+.layout{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:18px}
+.filters{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:15px}
+input,select{flex:1;min-width:150px;padding:11px;border:1px solid #dce4ef;border-radius:8px;background:white;font-size:13px;color:var(--text)}
+.tablewrap{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:650px}
+th{text-align:left;padding:13px 10px;background:#f6f8fc;color:#68778c;font-size:11px}
+td{padding:13px 10px;border-bottom:1px solid var(--line);font-size:13px}
+tbody tr{cursor:pointer}tbody tr:hover{background:#f1f6ff}
+.tag{display:inline-block;padding:5px 9px;border-radius:20px;font-size:11px;background:#e6f0ff;color:#2764ae}
+.collective{background:#eee9ff;color:#7353b5}.unassigned{background:#fff0df;color:#a86a12}
+.barrow{margin:13px 0}.barlabel{display:flex;justify-content:space-between;font-size:12px;margin-bottom:6px}
+.barbg{height:9px;background:#edf1f7;border-radius:10px;overflow:hidden}.barfill{height:100%;background:#4285d4;border-radius:10px}
+.detail{display:none;background:white;border-radius:14px;padding:20px;margin-top:18px;border:1px solid #dce6f3}
+.detailgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:18px}
+.detailitem{background:#f5f7fb;padding:15px;border-radius:9px}.detailitem small{display:block;color:var(--muted);margin-bottom:8px}
+.detailitem strong{font-size:14px;overflow-wrap:anywhere}
+.close{float:right;border:0;background:#edf1f7;padding:9px 13px;border-radius:8px;cursor:pointer}
+.empty{text-align:center;padding:30px;color:#8290a4}.hint{font-size:12px;color:var(--muted);margin-top:12px}
+@media(max-width:700px){body{padding:12px}.layout{grid-template-columns:1fr}h1{font-size:19px}}
+</style>
+</head>
+<body>
+<header><div><h1>🖥️ PARC INFORMATIQUE</h1><div class="subtitle">Gestion et suivi de l'inventaire matériel</div></div><div class="status" id="status">● Connexion...</div></header>
+<section class="stats">
+<div class="card"><small>Total matériels</small><div class="number blue" id="total">0</div></div>
+<div class="card"><small>Modèles différents</small><div class="number purple" id="models">0</div></div>
+<div class="card"><small>Avec écran renseigné</small><div class="number green" id="screens">0</div></div>
+<div class="card"><small>Non affectés</small><div class="number orange" id="free">0</div></div>
+<div class="card"><small>Affectations collectives</small><div class="number teal" id="collective">0</div></div>
+</section>
+<section class="layout"><div class="panel"><h2>📍 Matériels par localisation</h2><div id="locations"></div></div><div class="panel"><h2>👥 Répartition des affectations</h2><div id="assignments"></div></div></section>
+<section class="panel"><h2>🔎 Recherche dans l'inventaire</h2>
+<div class="filters"><input id="search" placeholder="Modèle, Winpark, nom, service..." oninput="render()">
+<select id="location" onchange="render()"><option value="">Toutes les localisations</option></select>
+<select id="assignment" onchange="render()"><option value="">Toutes les affectations</option></select></div>
+<div class="tablewrap"><table><thead><tr><th>MODÈLE</th><th>WINPARK</th><th>LOCALISATION</th><th>ÉCRAN</th><th>AFFECTATION</th></tr></thead>
+<tbody id="rows"><tr><td colspan="5" class="empty">En attente des données...</td></tr></tbody></table></div><div class="hint" id="count"></div></section>
+<section class="detail" id="detail"><button class="close" onclick="closeDetail()">✕ Fermer</button><h2>💻 FICHE MATÉRIEL</h2><div class="detailgrid" id="detailgrid"></div><div class="hint">Clique sur une autre ligne pour consulter un autre matériel.</div></section>
+<script>
+let inventory=[];
+const keys=["MODELE","WINPARK","LOCALISATION","ECRAN","AFFECTATION"];
+function val(v){if(v===null||v===undefined||v==="")return "";if(Array.isArray(v)){if(v[0]==="L")return v.slice(1).join(", ");return v.join(", ");}return String(v).trim();}
+function get(r,k){return val(r[k]);}
+function isCollective(r){return get(r,"AFFECTATION").toUpperCase().includes("TOUT UTILISATEUR");}
+function isUnassigned(r){const a=get(r,"AFFECTATION").toUpperCase();return !a||a.includes("NON AFFECTÉ")||a.includes("NON AFFECTE")||a==="LIBRE";}
+function countBy(key){const result={};inventory.forEach(r=>{const v=get(r,key)||"Non renseigné";result[v]=(result[v]||0)+1;});return Object.entries(result).sort((a,b)=>b[1]-a[1]);}
+function renderBars(target,items){const el=document.getElementById(target);el.innerHTML="";if(!items.length){el.textContent="Aucune donnée";return;}const max=Math.max(...items.map(x=>x[1]),1);items.slice(0,8).forEach(([name,n])=>{const row=document.createElement("div");row.className="barrow";const label=document.createElement("div");label.className="barlabel";const left=document.createElement("span");left.textContent=name;const right=document.createElement("strong");right.textContent=n;label.append(left,right);const bg=document.createElement("div");bg.className="barbg";const fill=document.createElement("div");fill.className="barfill";fill.style.width=(n/max*100)+"%";bg.append(fill);row.append(label,bg);el.append(row);});}
+function updateStats(){document.getElementById("total").textContent=inventory.length;document.getElementById("models").textContent=new Set(inventory.map(r=>get(r,"MODELE")).filter(Boolean)).size;document.getElementById("screens").textContent=inventory.filter(r=>!!get(r,"ECRAN")).length;document.getElementById("free").textContent=inventory.filter(isUnassigned).length;document.getElementById("collective").textContent=inventory.filter(isCollective).length;renderBars("locations",countBy("LOCALISATION"));renderBars("assignments",[["Nominatif",inventory.filter(r=>!isUnassigned(r)&&!isCollective(r)).length],["Collectif",inventory.filter(isCollective).length],["Non affecté",inventory.filter(isUnassigned).length]]);}
+function updateFilters(){const loc=document.getElementById("location"),aff=document.getElementById("assignment"),oldLoc=loc.value,oldAff=aff.value;loc.innerHTML='<option value="">Toutes les localisations</option>';aff.innerHTML='<option value="">Toutes les affectations</option>';[...new Set(inventory.map(r=>get(r,"LOCALISATION")))].filter(Boolean).sort().forEach(x=>loc.add(new Option(x,x)));[...new Set(inventory.map(r=>get(r,"AFFECTATION")))].filter(Boolean).sort().forEach(x=>aff.add(new Option(x,x)));loc.value=oldLoc;aff.value=oldAff;}
+function render(){const q=document.getElementById("search").value.toLowerCase(),loc=document.getElementById("location").value,aff=document.getElementById("assignment").value;const result=inventory.filter(r=>keys.map(k=>get(r,k)).join(" ").toLowerCase().includes(q)&&(!loc||get(r,"LOCALISATION")===loc)&&(!aff||get(r,"AFFECTATION")===aff));const tbody=document.getElementById("rows");tbody.innerHTML="";if(!result.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.className="empty";td.textContent="Aucun matériel trouvé";tr.append(td);tbody.append(tr);}else{result.forEach(r=>{const tr=document.createElement("tr");["MODELE","WINPARK","LOCALISATION","ECRAN","AFFECTATION"].forEach((key,i)=>{const td=document.createElement("td");if(i===4){const tag=document.createElement("span");tag.className="tag";if(isCollective(r))tag.classList.add("collective");if(isUnassigned(r))tag.classList.add("unassigned");tag.textContent=get(r,key)||"Non affecté";td.append(tag);}else td.textContent=get(r,key)||"—";tr.append(td);});tr.onclick=()=>showDetail(r);tbody.append(tr);});}document.getElementById("count").textContent=result.length+" matériel(s) affiché(s) sur "+inventory.length;}
+function showDetail(r){const grid=document.getElementById("detailgrid");grid.innerHTML="";[["MODELE","Modèle"],["WINPARK","Numéro Winpark"],["LOCALISATION","Localisation"],["ECRAN","Écran"],["AFFECTATION","Utilisateur / Service"]].forEach(([key,label])=>{const item=document.createElement("div");item.className="detailitem";const small=document.createElement("small");small.textContent=label;const strong=document.createElement("strong");strong.textContent=get(r,key)||"Non renseigné";item.append(small,strong);grid.append(item);});document.getElementById("detail").style.display="block";if(r.id)grist.setCursorPos({rowId:r.id});document.getElementById("detail").scrollIntoView({behavior:"smooth",block:"nearest"});}
+function closeDetail(){document.getElementById("detail").style.display="none";}
+grist.ready({requiredAccess:"read table",columns:keys});
+grist.onRecords(records=>{inventory=records.map(r=>({...grist.mapColumnNames(r),id:r.id}));if(inventory.some(r=>keys.some(k=>r[k]===undefined))){document.getElementById("status").textContent="⚠️ Vérifier les associations de colonnes";return;}updateStats();updateFilters();render();document.getElementById("status").textContent="● Inventaire synchronisé";});
+</script>
+</body>
+</html>
